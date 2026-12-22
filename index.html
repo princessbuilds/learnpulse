@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="LearnPulse learner risk monitoring and mentor support platform">
+  <title>LearnPulse | Learner Support</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- SIGN IN -->
+  <section id="signInPage" class="auth-page">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-icon">LP</div>
+        <div>
+          <h2>LearnPulse</h2>
+          <span>LEARNER SUPPORT PLATFORM</span>
+        </div>
+      </div>
+
+      <div class="auth-heading">
+        <p class="eyebrow">WELCOME BACK</p>
+        <h1>Sign in to LearnPulse</h1>
+        <p>Access your learner support workspace.</p>
+      </div>
+
+      <form id="signInForm">
+        <label for="userName">Your name</label>
+        <input id="userName" type="text" autocomplete="name" placeholder="Enter your name" required>
+
+        <label for="userRole">Select your role</label>
+        <select id="userRole" required>
+          <option value="">Choose your role</option>
+          <option value="Mentor">Mentor</option>
+          <option value="Programme Manager">Programme Manager</option>
+          <option value="Admin">Admin</option>
+        </select>
+
+        <label for="userEmail">Email address</label>
+        <input id="userEmail" type="email" autocomplete="email" placeholder="name@example.com" required>
+
+        <label for="userPassword">Password</label>
+        <input id="userPassword" type="password" autocomplete="current-password" placeholder="Enter password" required>
+
+        <button class="primary-button auth-submit" type="submit">
+          Sign in →
+        </button>
+      </form>
+
+      <p class="auth-notice">
+        Frontend demonstration. Authentication will be connected to the backend.
+      </p>
+    </div>
+  </section>
+
+  <!-- APPLICATION -->
+  <div class="app-layout" id="appLayout" hidden>
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+
+      <div class="brand">
+        <div class="brand-icon">LP</div>
+        <div>
+          <h2>LearnPulse</h2>
+          <span>LEARNER SUPPORT</span>
+        </div>
+      </div>
+
+      <div class="workspace-label">WORKSPACE</div>
+
+      <nav class="navigation">
+
+        <a href="#" class="nav-link active" data-page="dashboard"
+           data-roles="Mentor,Programme Manager,Admin">
+          <span>▦</span> Overview
+        </a>
+
+        <a href="#" class="nav-link" data-page="priority"
+           data-roles="Mentor,Programme Manager,Admin">
+          <span>⚑</span> Mentor priority list
+        </a>
+
+        <a href="#" class="nav-link" data-page="learners"
+           data-roles="Mentor,Programme Manager,Admin">
+          <span>♙</span> Learners
+        </a>
+
+        <a href="#" class="nav-link" data-page="support"
+           data-roles="Mentor,Programme Manager">
+          <span>♡</span> Learner support
+        </a>
+
+        <a href="#" class="nav-link" data-page="outreach"
+           data-roles="Mentor">
+          <span>↗</span> Log outreach
+        </a>
+
+        <a href="#" class="nav-link" data-page="capacity"
+           data-roles="Mentor">
+          <span>◷</span> Mentor capacity
+        </a>
+
+      </nav>
+
+      <div class="workspace-label">PROGRAMME</div>
+
+      <nav class="navigation">
+        <a href="#" class="nav-link" data-page="results"
+           data-roles="Programme Manager,Admin">
+          <span>▤</span> Programme results
+        </a>
+
+        <a href="#" class="nav-link" data-page="exam"
+           data-roles="Programme Manager,Admin">
+          <span>▣</span> Exam season
+        </a>
+
+        <a href="#" class="nav-link" data-page="reassign"
+           data-roles="Programme Manager,Admin">
+          <span>⇄</span> Reassign learners
+        </a>
+      </nav>
+
+      <div class="workspace-label">ADMINISTRATION</div>
+
+      <nav class="navigation">
+        <a href="#" class="nav-link" data-page="system"
+           data-roles="Programme Manager,Admin">
+          <span>◉</span> System status
+        </a>
+
+        <a href="#" class="nav-link" data-page="audit"
+           data-roles="Admin">
+          <span>▥</span> Audit history
+        </a>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="help-card">
+          <div class="help-icon">?</div>
+          <strong>Need help?</strong>
+          <p>Check the support guide for assistance.</p>
+          <a href="#">View help centre →</a>
+        </div>
+
+        <div class="user-profile">
+          <div class="avatar" id="profileAvatar">JD</div>
+          <div class="user-details">
+            <strong id="profileName">Demo User</strong>
+            <span id="profileRole">Mentor</span>
+          </div>
+          <button type="button" class="profile-menu" id="signOutButton" aria-label="Sign out" title="Sign out">↪</button>
+        </div>
+      </div>
+
+    </aside>
+
+    <!-- MAIN -->
+    <main class="main-content">
+
+      <header class="topbar">
+        <button type="button" class="menu-toggle" id="menuToggle" aria-label="Toggle menu">☰</button>
+
+        <div class="breadcrumb">
+          <span>Workspace</span>
+          <span>/</span>
+          <strong id="breadcrumbTitle">Overview</strong>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="refresh-status">
+            <span class="status-dot"></span>
+            Refresh: 7:00 AM WAT
+          </div>
+          <button class="icon-button" aria-label="Notifications">♧</button>
+          <div class="top-avatar" id="topAvatar">JD</div>
+        </div>
+      </header>
+
+      <!-- OVERVIEW -->
+      <section class="page-section" id="dashboardPage">
+
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">LEARNER SUPPORT WORKSPACE</p>
+            <h1 id="welcomeHeading">Welcome back 👋</h1>
+            <p class="page-description">Your learner support overview.</p>
+          </div>
+          <button class="primary-button" id="exportButton">↓ Export learners</button>
+        </div>
+
+        <div class="stats-grid">
+          <article class="stat-card">
+            <div class="stat-top">Total learners</div>
+            <h2 id="totalLearners">--</h2>
+            <p>Across six learning tracks</p>
+          </article>
+
+          <article class="stat-card critical-card">
+            <div class="stat-top">Critical</div>
+            <h2 id="criticalCount">--</h2>
+            <p>Priority mentor support</p>
+          </article>
+
+          <article class="stat-card watch-card">
+            <div class="stat-top">Watch</div>
+            <h2 id="watchCount">--</h2>
+            <p>Automated learner nudges</p>
+          </article>
+
+          <article class="stat-card healthy-card">
+            <div class="stat-top">Healthy</div>
+            <h2 id="healthyCount">--</h2>
+            <p>No qualifying risk conditions</p>
+          </article>
+        </div>
+
+        <div class="section-grid">
+          <div class="panel">
+            <div class="panel-heading">
+              <div>
+                <h3>Priority attention</h3>
+                <p>Critical learners requiring support</p>
+              </div>
+              <span class="badge badge-critical">72-hour SLA</span>
+            </div>
+            <div class="priority-content">
+              <div class="priority-number" id="priorityCount">--</div>
+              <div>
+                <strong>Critical learners</strong>
+                <p>Contact eligible learners within the required SLA.</p>
+              </div>
+            </div>
+            <button class="text-button" data-navigate="priority">
+              View priority list →
+            </button>
+          </div>
+
+          <div class="panel">
+            <div class="panel-heading">
+              <div>
+                <h3>Weekly mentor capacity</h3>
+                <p>Your outreach activity</p>
+              </div>
+              <span class="badge badge-neutral">20 per week</span>
+            </div>
+            <div class="capacity-number">
+              <strong id="contactedCount">0</strong>
+              <span>/ 20 contacts</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="capacityProgress"></div>
+            </div>
+            <p class="capacity-note" id="capacityMessage"></p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-heading">
+            <div>
+              <h3>Priority learners</h3>
+              <p>Ranked by warning signs, logins and inactivity</p>
+            </div>
+            <button class="text-button" data-navigate="priority">View all →</button>
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>LEARNER ID</th>
+                  <th>TRACK</th>
+                  <th>RISK</th>
+                  <th>WARNING SIGNS</th>
+                  <th>LAST ACTIVITY</th>
+                  <th>ACTION</th>
+                </tr>
+              </thead>
+              <tbody id="dashboardLearners">
+                <tr><td colspan="6">Loading...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-heading">
+            <div>
+              <h3>Data health</h3>
+              <p>Telemetry status is separate from risk classification.</p>
+            </div>
+            <span class="badge badge-neutral">Data monitoring</span>
+          </div>
+          <div class="health-grid">
+            <div class="health-item">
+              <span class="health-indicator fresh"></span>
+              <div><strong>Fresh</strong><p>Recent telemetry</p></div>
+              <strong id="freshCount">--</strong>
+            </div>
+            <div class="health-item">
+              <span class="health-indicator pending"></span>
+              <div><strong>Pending refresh</strong><p>Sync older than 72 hours</p></div>
+              <strong id="pendingCount">--</strong>
+            </div>
+            <div class="health-item">
+              <span class="health-indicator insufficient"></span>
+              <div><strong>Insufficient data</strong><p>History under 7 days</p></div>
+              <strong id="insufficientCount">--</strong>
+            </div>
+            <div class="health-item">
+              <span class="health-indicator unknown"></span>
+              <div><strong>Unknown</strong><p>Missing sync information</p></div>
+              <strong id="unknownCount">--</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MENTOR PRIORITY LIST -->
+      <section class="page-section" id="priorityPage" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">MENTOR WORKSPACE</p>
+            <h1>Mentor priority list</h1>
+            <p class="page-description">Review Critical learners in their recommended support order.</p>
+          </div>
+          <span class="badge badge-critical">72-hour outreach SLA</span>
+        </div>
+
+        <div class="panel">
+          <div class="filter-bar">
+            <input id="prioritySearch" aria-label="Search priority list" type="search" placeholder="Search learner ID or track">
+            <select id="priorityEligibility" aria-label="Filter by eligibility">
+              <option value="all">All eligibility states</option>
+              <option value="eligible">Eligible</option>
+              <option value="suppressed">Suppressed</option>
+            </select>
+          </div>
+
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>RANK</th>
+                  <th>LEARNER ID</th>
+                  <th>TRACK</th>
+                  <th>WARNING SIGNS</th>
+                  <th>LAST ACTIVITY</th>
+                  <th>GOVERNANCE</th>
+                  <th>NEXT ACTION</th>
+                </tr>
+              </thead>
+              <tbody id="priorityTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- LEARNERS -->
+      <section class="page-section" id="learnersPage" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">LEARNER MANAGEMENT</p>
+            <h1>Learners</h1>
+            <p class="page-description">Find learners and review their current support information.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="filter-bar">
+            <input type="search" id="learnerSearch" aria-label="Search learners" placeholder="Search by learner ID or track">
+            <select id="tierFilter" aria-label="Filter by risk tier">
+              <option value="all">All risk tiers</option>
+              <option value="Critical">Critical</option>
+              <option value="Watch">Watch</option>
+              <option value="Healthy">Healthy</option>
+              <option value="Insufficient Data">Insufficient data</option>
+            </select>
+            <select id="trackFilter" aria-label="Filter by track">
+              <option value="all">All tracks</option>
+            </select>
+          </div>
+
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>LEARNER ID</th>
+                  <th>TRACK</th>
+                  <th>TIER</th>
+                  <th>WARNING SIGNS</th>
+                  <th>COMPLETION</th>
+                  <th>LAST ACTIVITY</th>
+                  <th>DATA HEALTH</th>
+                  <th>ACTION</th>
+                </tr>
+              </thead>
+              <tbody id="learnersTable"></tbody>
+            </table>
+          </div>
+          <div class="table-footer" id="learnerTableFooter"></div>
+        </div>
+      </section>
+
+      <!-- LEARNER SUPPORT -->
+      <section class="page-section" id="supportPage" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">SUPPORT AND TRIAGE</p>
+            <h1>Learner support</h1>
+            <p class="page-description">Understand learner needs and choose a safe next action.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="filter-bar">
+            <input id="supportSearch" aria-label="Search learner support" type="search" placeholder="Search learner ID or track">
+            <select id="supportTier" aria-label="Filter support by risk tier">
+              <option value="all">All risk tiers</option>
+              <option value="Critical">Critical</option>
+              <option value="Watch">Watch</option>
+              <option value="Healthy">Healthy</option>
+            </select>
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>LEARNER ID</th>
+                  <th>TRACK</th>
+                  <th>TIER</th>
+                  <th>COMPLETION</th>
+                  <th>SUPPORT REASON</th>
+                  <th>RECOMMENDED ACTION</th>
+                  <th>DETAILS</th>
+                </tr>
+              </thead>
+              <tbody id="supportTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- LOG OUTREACH -->
+      <section class="page-section" id="outreachPage" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">MENTOR ACTIONS</p>
+            <h1>Log mentor outreach</h1>
+            <p class="page-description">Mark an eligible Critical learner as Contacted after making contact.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-heading">
+            <div>
+              <h3>Outreach records</h3>
+              <p>Launch release uses a simple Contacted status.</p>
+            </div>
+            <span class="badge badge-neutral">Email and in-app nudges only</span>
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>LEARNER ID</th>
+                  <th>TRACK</th>
+                  <th>RISK</th>
+                  <th>ELIGIBILITY</th>
+                  <th>CONTACT STATUS</th>
+                  <th>ACTION</th>
+                </tr>
+              </thead>
+              <tbody id="outreachTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- CAPACITY -->
+      <section class="page-section" id="capacityPage" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">MENTOR WORKLOAD</p>
+            <h1>Mentor capacity</h1>
+            <p class="page-description">Track your weekly outreach against the 20-contact capacity.</p>
+          </div>
+        </div>
+        <div class="panel capacity-detail">
+          <h3>Weekly outreach capacity</h3>
+          <div class="capacity-number">
+            <strong id="capacityPageCount">0</strong><span>/ 20 contacts</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="capacityPageProgress"></div>
+          </div>
+          <p id="capacityPageMessage"></p>
+        </div>
+      </section>
+
+      <!-- PROGRAMME RESULTS -->
+      <section class="page-section" id="resultsPage" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">PROGRAMME MANAGEMENT</p>
+            <h1>Programme results</h1>
+            <p class="page-description">Monitor programme-level risk and pilot outcome indicators.</p>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <article class="stat-card">
+            <div class="stat-top">Learners in sample</div>
+            <h2 id="resultTotal">--</h2>
+            <p>Current synthetic dataset</p>
+          </article>
+          <article class="stat-card critical-card">
+            <div class="stat-top">Critical learners</div>
+            <h2 id="resultCritical">--</h2>
+            <p>Requires priority support</p>
+          </article>
+          <article class="stat-card watch-card">
+            <div class="stat-top">Watch learners</div>
+            <h2 id="resultWatch">--</h2>
+            <p>Automated nudge group</p>
+          </article>
+          <article class="stat-card healthy-card">
+            <div class="stat-top">Healthy learners</div>
+            <h2 id="resultHealthy">--</h2>
+            <p>No qualifying risk conditions</p>
+          </article>
+        </div>
+
+        <div class="panel">
+          <div class="panel-heading">
+            <div>
+              <h3>Pilot outcome targets</h3>
+              <p>Targets supplied by the product team. Actual results are not yet available.</p>
+            </div>
+            <span class="badge badge-pending">Awaiting pilot results</span>
+          </div>
+
+          <div class="result-targets">
+            <div class="result-target">
+              <strong>25%</strong>
+              <p>Target: flagged learners return to normal activity within 14 days.</p>
+            </div>
+            <div class="result-target">
+              <strong>15%</strong>
+              <p>Target: reduction in learner dropouts.</p>
+            </div>
+          </div>
+          <p class="capacity-note">These are targets, not measured outcomes. Pilot results must come from the programme data.</p>
+        </div>
+      </section>
+
+      <!-- EXAM SEASON -->
+      <section class="page-section" id="examPage" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">PROGRAMME SETTINGS</p>
+            <h1>Exam season settings</h1>
+            <p class="page-description">Review the provisional exam-window risk adjustment.</p>
+          </div>
+          <span class="badge badge-pending">Provisional</span>
+        </div>
+
+        <div class="panel">
+          <h3>Exam-window risk adjustment</h3>
+          <p class="page-description">
+            The proposed rule moves learners up one risk tier during an active exam window.
+            This adjustment remains gated until PM testing is complete.
+          </p>
+
+          <div class="setting-row">
+            <div>
+              <strong>Exam-window tier bump</strong>
+              <p>Current contract setting: disabled.</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="examBumpToggle" disabled>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="notice-box">
+            This setting is a read-only demonstration. The API currently specifies
+            <strong>exam_window_bump_provisional: false</strong>.
+            Do not activate the rule until it has been tested and approved.
+          </div>
+
+          <p class="capacity-note">Daily risk-data refresh: 7:00 AM WAT.</p>
+        </div>
+      </section>
+
+      <!-- REASSIGN LEARNERS -->
+      <section class="page-section" id="reassignPage" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">PROGRAMME MANAGEMENT</p>
+            <h1>Reassign learners</h1>
+            <p class="page-description">Review mentor assignments and prepare reassignment requests.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="notice-box">
+            Reassignment is a frontend demonstration. Saving a real assignment requires
+            Programme Manager approval and backend integration.
+          </div>
+
+          <div class="filter-bar">
+            <input id="reassignSearch" aria-label="Search reassignments" type="search" placeholder="Search learner ID or track">
+          </div>
+
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>LEARNER ID</th>
+                  <th>TRACK</th>
+                  <th>RISK</th>
+                  <th>CURRENT MENTOR</th>
+                  <th>NEW MENTOR</th>
+                  <th>ACTION</th>
+                </tr>
+              </thead>
+              <tbody id="reassignTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SYSTEM STATUS -->
+      <section class="page-section" id="systemPage" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">PLATFORM MONITORING</p>
+            <h1>System status</h1>
+            <p class="page-description">Review the data source and telemetry health.</p>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <article class="stat-card">
+            <div class="stat-top">Dataset version</div>
+            <h2>v3_2</h2>
+            <p>Local sample data</p>
+          </article>
+          <article class="stat-card">
+            <div class="stat-top">Target API</div>
+            <h2>v3_3</h2>
+            <p>Integration pending</p>
+          </article>
+          <article class="stat-card">
+            <div class="stat-top">Sample records</div>
+            <h2 id="systemRecords">--</h2>
+            <p>Loaded from CSV</p>
+          </article>
+          <article class="stat-card">
+            <div class="stat-top">Refresh schedule</div>
+            <h2>07:00</h2>
+            <p>West Africa Time</p>
+          </article>
+        </div>
+
+        <div class="panel">
+          <h3>System checks</h3>
+          <div class="system-checks">
+            <div class="setting-row">
+              <div><strong>Local CSV data</strong><p id="csvStatus">Waiting for data...</p></div>
+              <span id="csvStatusBadge" class="badge badge-neutral">Checking</span>
+            </div>
+            <div class="setting-row">
+              <div><strong>Backend API</strong><p>GET /api/v1/risk-data</p></div>
+              <span class="badge badge-pending">Not connected</span>
+            </div>
+            <div class="setting-row">
+              <div><strong>Risk rules</strong><p>Frontend sample calculation</p></div>
+              <span class="badge badge-neutral">Demo</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AUDIT HISTORY -->
+      <section class="page-section" id="auditPage" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">ADMINISTRATION</p>
+            <h1>Audit history</h1>
+            <p class="page-description">Review actions recorded during this frontend session.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="notice-box">
+            These are local prototype events, not the official backend audit log.
+            A complete audit trail requires server-side recording.
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>DATE AND TIME</th>
+                  <th>USER</th>
+                  <th>ROLE</th>
+                  <th>ACTION</th>
+                  <th>RECORD</th>
+                </tr>
+              </thead>
+              <tbody id="auditTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- LEARNER DETAIL DRAWER -->
+      <div class="drawer-overlay" id="drawerOverlay" hidden></div>
+
+      <aside class="detail-drawer" id="learnerDrawer" aria-labelledby="drawerLearnerId" hidden>
+        <div class="drawer-header">
+          <div>
+            <span class="eyebrow">LEARNER DETAILS</span>
+            <h2 id="drawerLearnerId">Learner</h2>
+          </div>
+          <button id="closeDrawer" class="icon-button" aria-label="Close details">×</button>
+        </div>
+        <div id="drawerContent"></div>
+      </aside>
+
+    </main>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
