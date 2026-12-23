@@ -1,12 +1,16 @@
 /* =========================================================
-   LEARNPULSE — FRONTEND PROTOTYPE
-   Synthetic CSV data | No live backend connection
+   LEARNPULSE — FRONTEND
+   Connected to LearnPulse Backend API v3_3
+   Current risk and outreach eligibility come from the API.
+   Contacted, reassignment and audit actions remain local demos.
 ========================================================= */
 
 'use strict';
 
+/* ---------- Configuration ---------- */
+
 const CONFIG = Object.freeze({
-  dataFile: './data.csv',
+  apiUrl: 'https://learnpulse-backend-v3-3.onrender.com/api/v1/risk-data',
   weeklyMentorCap: 20,
   dashboardLimit: 6,
   defaultMentorId: 'MNT-01'
@@ -29,293 +33,432 @@ const PAGE_TITLES = {
 const TIER_CLASSES = {
   Critical: 'badge-critical',
   Watch: 'badge-watch',
-  Healthy: 'badge-healthy'
+  Healthy: 'badge-healthy',
+  Unknown: 'badge-neutral',
+  'Insufficient Data': 'badge-pending'
 };
 
 const state = {
   learners: [],
-  user: { name: '', email: '', role: 'Mentor', mentorId: CONFIG.defaultMentorId },
+  apiSummary: {},
+  apiVersion: 'Unknown',
+  user: {
+    name: '',
+    email: '',
+    role: 'Mentor',
+    mentorId: CONFIG.defaultMentorId
+  },
   contacted: new Set(),
   audit: [],
   page: 'dashboard',
-  loadStatus: 'loading' // 'loading' | 'loaded' | 'failed'
+  loadStatus: 'loading'
 };
 
 /* ---------- Helpers ---------- */
 
 const $ = (id) => document.getElementById(id);
 
-const setText = (id, value) => { $(id).textContent = value ?? ''; };
+const setText = (id, value) => {
+  const element = $(id);
+  if (element) element.textContent = value ?? '';
+};
 
-const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-})[char]);
+const escapeHTML = (value) =>
+  String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[char]);
 
 const toNumber = (value) => {
   const result = Number.parseFloat(String(value ?? '').replace('%', ''));
   return Number.isFinite(result) ? result : 0;
 };
 
-const normalise = (value) => String(value ?? '').trim().toLowerCase();
+/* Missing values stay missing instead of being shown as 0. */
+const toOptionalNumber = (value) =>
+  value === null || value === undefined || value === '' ? null : toNumber(value);
 
-const isYes = (value) => ['yes', 'true', '1', 'opted in', 'success'].includes(normalise(value));
-const isNo = (value) => ['no', 'false', '0', 'opted out'].includes(normalise(value));
+const percent = (value) => (value === null ? '—' : `${value}%`);
+
+const normalise = (value) => String(value ?? '').trim().toLowerCase();
 
 const badge = (label, className = 'badge-neutral') =>
   `<span class="badge ${className}">${escapeHTML(label)}</span>`;
 
-const tierBadge = (tier) => badge(tier, TIER_CLASSES[tier]);
+const tierBadge = (tier) =>
+  badge(tier || 'Unknown', TIER_CLASSES[tier] || 'badge-neutral');
 
 const actionButton = (action, id, label, className = '') =>
-  `<button type="button" class="btn btn-small ${className}" data-action="${action}" data-id="${escapeHTML(id)}">${label}</button>`;
+  `<button type="button" class="btn btn-small ${className}"
+    data-action="${action}" data-id="${escapeHTML(id)}">${label}</button>`;
 
-/* Learner ID, with the name underneath when the data provides one. */
 const learnerCell = (learner) =>
-  `<strong>${escapeHTML(learner.id)}</strong>${learner.name ? `<br><small>${escapeHTML(learner.name)}</small>` : ''}`;
+  `<strong>${escapeHTML(learner.id)}</strong>${
+    learner.name ? `<br><small>${escapeHTML(learner.name)}</small>` : ''
+  }`;
 
 const learnerLabel = (learner) => learner.name || learner.id;
 
-const lastActivity = (learner) =>
-  `${learner.daysInactive} ${learner.daysInactive === 1 ? 'day' : 'days'} ago`;
+function lastActivity(learner) {
+  if (learner.daysInactive !== null && learner.daysInactive !== undefined) {
+    return `${learner.daysInactive} ${
+      learner.daysInactive === 1 ? 'day' : 'days'
+    } ago`;
+  }
+
+  return learner.lastActivityDate
+    ? new Date(learner.lastActivityDate).toLocaleDateString('en-GB')
+    : 'Not available';
+}
 
 function renderRows(tableId, list, toRow, emptyMessage) {
   const table = $(tableId);
+  if (!table) return;
+
   const columns = table.closest('table').querySelectorAll('thead th').length;
 
-  if (state.loadStatus === 'loading') emptyMessage = 'Loading...';
+  if (state.loadStatus === 'loading') {
+    emptyMessage = 'Loading learner data...';
+  }
+
   if (state.loadStatus === 'failed') {
-    emptyMessage = 'The learner CSV could not be loaded. Check that data.csv is in the same folder as index.html and that the page is served by a web server.';
+    emptyMessage =
+      'Could not connect to the LearnPulse backend. Please check your internet connection and try again.';
   }
 
   table.innerHTML = list.length
-    ? list.map((item, index) => `<tr>${toRow(item, index).map((cell) => `<td>${cell}</td>`).join('')}</tr>`).join('')
-    : `<tr><td colspan="${columns}" class="table-empty">${escapeHTML(emptyMessage)}</td></tr>`;
+    ? list.map((item, index) =>
+        `<tr>${toRow(item, index)
+          .map((cell) => `<td>${cell}</td>`)
+          .join('')}</tr>`
+      ).join('')
+    : `<tr><td colspan="${columns}" class="table-empty">${
+        escapeHTML(emptyMessage)
+      }</td></tr>`;
 }
 
-/* ---------- CSV ---------- */
+/* ---------- Backend learner data ---------- */
 
-function parseCSV(csv) {
-  const rows = [];
-  let row = [];
-  let cell = '';
-  let insideQuotes = false;
-
-  const endRow = () => {
-    row.push(cell);
-    if (row.some((value) => value.trim() !== '')) rows.push(row);
-    row = [];
-    cell = '';
-  };
-
-  const source = csv.replace(/^\uFEFF/, '');
-
-  for (let i = 0; i < source.length; i++) {
-    const char = source[i];
-
-    if (char === '"' && insideQuotes && source[i + 1] === '"') {
-      cell += '"';
-      i++;
-    } else if (char === '"') {
-      insideQuotes = !insideQuotes;
-    } else if (char === ',' && !insideQuotes) {
-      row.push(cell);
-      cell = '';
-    } else if ((char === '\n' || char === '\r') && !insideQuotes) {
-      if (char === '\r' && source[i + 1] === '\n') i++;
-      endRow();
-    } else {
-      cell += char;
-    }
-  }
-
-  if (cell || row.length) endRow();
-  if (!rows.length) return [];
-
-  const headers = rows[0].map((header) => header.trim());
-
-  return rows.slice(1).map((values) => Object.fromEntries(
-    headers.map((header, index) => [header, (values[index] ?? '').trim()])
-  ));
-}
-
-/* ---------- Learner data and risk rules ---------- */
-
-const hasShortHistory = (learner) => learner.insufficientData || learner.enrollmentDays < 7;
-
-const warningSignals = (learner) => [
-  learner.logins <= 2 && '2 or fewer logins this week',
-  learner.forumPosts === 0 && 'No forum or peer posts',
-  learner.completion < 15 && 'Completion below 15%'
-].filter(Boolean);
-
-const hasLowEngagement = (learner) =>
-  learner.logins >= 3 && learner.logins <= 4 && learner.completion < 30;
-
-function calculateRisk(learner) {
-  if (hasShortHistory(learner)) return 'Insufficient Data';
-
-  const count = warningSignals(learner).length;
-  if (count >= 2) return 'Critical';
-  if (count === 1 || hasLowEngagement(learner)) return 'Watch';
-  return 'Healthy';
-}
-
-function getReasons(learner) {
-  if (hasShortHistory(learner)) return 'Insufficient telemetry history (under 7 days).';
-
-  const reasons = warningSignals(learner);
-  if (hasLowEngagement(learner)) reasons.push('3–4 logins with completion below 30%');
-
-  return reasons.join('; ') || 'No active warning signals';
-}
-
-function getDataHealth(learner) {
-  const sync = learner.telemetry.toUpperCase();
-
-  if (hasShortHistory(learner)) return 'Insufficient data';
-  if (sync.includes('UNKNOWN')) return 'Unknown';
-  if (sync.includes('PENDING_REFRESH')) return 'Pending refresh';
-  return 'Fresh';
-}
+/*
+  IMPORTANT:
+  The current risk tier comes from the backend.
+  Historical risk is stored separately and never replaces current risk.
+*/
 
 function toLearner(raw) {
   const id = raw.learner_id || raw.id || '';
+  const historical = raw.historical_signals || {};
 
-  const learner = {
+  const rawDaysInactive =
+    raw.days_since_last_login ??
+    raw.days_since_last_activity ??
+    historical.days_since_last_login;
+
+  const daysInactive =
+    rawDaysInactive === null || rawDaysInactive === undefined ||
+    rawDaysInactive === ''
+      ? null
+      : toNumber(rawDaysInactive);
+
+  const warningCount =
+    raw.warning_signs_count === null ||
+    raw.warning_signs_count === undefined
+      ? null
+      : toNumber(raw.warning_signs_count);
+
+  const backendReasons = Array.isArray(raw.reasons)
+    ? raw.reasons.filter(Boolean)
+    : [];
+
+  const reasons = backendReasons.length
+    ? backendReasons.join('; ')
+    : raw.current_queue_exclusion_reason ||
+      raw.current_nudge_exclusion_reason ||
+      raw.current_assessment_status ||
+      raw.recommended_action ||
+      'No additional reason supplied by the backend.';
+
+  return {
     ...raw,
+
     id,
     name: raw.learner_name || raw.name || '',
     track: raw.track || 'Not specified',
-    logins: toNumber(raw.logins_last_7d ?? raw.logins_per_week),
-    forumPosts: toNumber(raw.forum_or_peer_posts_7d ?? raw.forum_posts),
-    completion: toNumber(raw.completion_pct),
-    daysInactive: toNumber(raw.days_since_last_login ?? raw.days_since_last_activity),
-    enrollmentDays: toNumber(raw.days_enrolled),
+
     mentorId: raw.assigned_mentor_id || '',
     mentorName: raw.assigned_mentor || '',
-    consent: raw.learner_nudge_opt_in || 'Unknown',
-    insufficientData: isYes(raw.insufficient_data_flag) ||
-      normalise(raw.insufficient_data_flag).includes('insufficient'),
-    telemetry: raw.batch_sync_status || 'UNKNOWN',
-    contacted: state.contacted.has(id) || isYes(raw.outreach_contacted_today)
+
+    /*
+      These activity figures come from historical_signals
+      when current activity figures are not supplied.
+      They must not be used to calculate current risk.
+    */
+    logins: toOptionalNumber(
+      raw.logins_last_7d ??
+      raw.logins_per_week ??
+      historical.logins_last_7d
+    ),
+
+    forumPosts: toOptionalNumber(
+      raw.forum_or_peer_posts_7d ??
+      raw.forum_posts ??
+      historical.forum_posts_last_7d
+    ),
+
+    completion: toOptionalNumber(
+      raw.completion_pct ??
+      historical.completion_pct
+    ),
+
+    daysInactive,
+    lastActivityDate: historical.last_activity || raw.last_activity || '',
+
+    enrollmentDays: toNumber(raw.days_enrolled),
+
+    consent: raw.consent_status ||
+      raw.learner_nudge_opt_in ||
+      'Unknown',
+
+    telemetry: raw.telemetry_status ||
+      raw.batch_sync_status ||
+      'UNKNOWN',
+
+    insufficientData:
+      raw.insufficient_data === true ||
+      raw.insufficient_data_flag === true ||
+      normalise(raw.current_assessment_status).includes('insufficient'),
+
+    /*
+      Current risk is supplied by the backend.
+      Do not use historical_risk_tier_v4 here.
+    */
+    risk: raw.current_risk_tier ||
+      raw.risk_tier ||
+      'Unknown',
+
+    historicalRisk: raw.historical_risk_tier_v4 ||
+      raw.historical_rule_preview?.risk_tier ||
+      'Unknown',
+
+    historicalWarningCount:
+      raw.historical_rule_preview?.warning_signs_count ?? null,
+
+    warningCount,
+
+    reasons,
+
+    /*
+      Both backend eligibility checks must pass.
+      Missing or false values are treated as not eligible.
+    */
+    queueEligible: raw.current_risk_queue_eligible === true,
+    outreachEligible: raw.outreach_eligible === true,
+
+    contacted:
+      state.contacted.has(id) ||
+      raw.outreach_contacted_today === true
   };
+}
 
-  const sync = learner.telemetry.toUpperCase();
+/* ---------- Data health ---------- */
 
-  learner.outreachEligible =
-    !isNo(learner.consent) &&
-    !learner.insufficientData &&
-    !sync.includes('UNKNOWN') &&
-    !sync.includes('PENDING_REFRESH');
+function getDataHealth(learner) {
+  const telemetry = normalise(learner.telemetry);
+  const assessment = normalise(learner.current_assessment_status);
 
-  learner.risk = calculateRisk(learner);
-  learner.reasons = getReasons(learner);
+  if (
+    telemetry.includes('pending_refresh') ||
+    assessment.includes('pending refresh')
+  ) {
+    return 'Pending refresh';
+  }
 
-  return learner;
+  if (
+    learner.insufficientData ||
+    assessment.includes('insufficient')
+  ) {
+    return 'Insufficient data';
+  }
+
+  if (
+    telemetry.includes('unknown') ||
+    telemetry === ''
+  ) {
+    return 'Unknown';
+  }
+
+  return 'Fresh';
 }
 
 /* ---------- Selectors ---------- */
 
-const findLearner = (id) => state.learners.find((learner) => learner.id === id);
+const findLearner = (id) =>
+  state.learners.find((learner) => learner.id === id);
 
-const getAssignedLearners = () => state.user.role === 'Mentor'
-  ? state.learners.filter((learner) => learner.mentorId === state.user.mentorId)
-  : state.learners;
+const getAssignedLearners = () =>
+  state.user.role === 'Mentor'
+    ? state.learners.filter(
+        (learner) => learner.mentorId === state.user.mentorId
+      )
+    : state.learners;
 
-const byTier = (list, tier) => list.filter((learner) => learner.risk === tier);
+const byTier = (list, tier) =>
+  list.filter((learner) => learner.risk === tier);
 
-const sortByPriority = (list) => [...list].sort((a, b) =>
-  warningSignals(b).length - warningSignals(a).length ||
-  a.logins - b.logins ||
-  b.daysInactive - a.daysInactive
-);
+const sortByPriority = (list) =>
+  [...list].sort((a, b) => {
+    const aCount = a.warningCount ?? -1;
+    const bCount = b.warningCount ?? -1;
+
+    return bCount - aCount ||
+      (b.daysInactive ?? -1) - (a.daysInactive ?? -1);
+  });
 
 const canContact = (learner) =>
-  learner.risk === 'Critical' && learner.outreachEligible && !learner.contacted;
+  learner.risk === 'Critical' &&
+  learner.queueEligible &&
+  learner.outreachEligible &&
+  !learner.contacted;
 
 const matchesSearch = (learner, query, fields = ['id', 'name', 'track']) =>
-  !query || fields.map((field) => learner[field]).join(' ').toLowerCase().includes(query);
+  !query ||
+  fields.map((field) => learner[field] ?? '').join(' ')
+    .toLowerCase().includes(query);
 
-const searchQuery = (id) => $(id).value.trim().toLowerCase();
+const searchQuery = (id) => $(id)?.value.trim().toLowerCase() || '';
 
 function recommendedAction(learner) {
-  if (learner.risk === 'Critical') return 'Prioritise supportive mentor outreach within 72 hours.';
-  if (learner.risk === 'Watch') return 'Automated nudge. No mentor call required at this stage.';
-  if (learner.risk === 'Insufficient Data') return 'Wait for more telemetry before classifying.';
+  if (learner.recommended_action) {
+    return learner.recommended_action;
+  }
+
+  if (getDataHealth(learner) === 'Pending refresh') {
+    return 'Await the telemetry refresh. Do not contact or nudge using stale data.';
+  }
+
+  if (learner.risk === 'Critical') {
+    return 'Prioritise supportive mentor outreach within 72 hours.';
+  }
+
+  if (learner.risk === 'Watch') {
+    return 'Follow the approved learner nudge workflow.';
+  }
+
+  if (learner.risk === 'Unknown') {
+    return 'Wait for a valid assessment before classifying this learner.';
+  }
+
   return 'Continue normal learning support.';
 }
 
 function outreachStatus(learner) {
-  if (!learner.outreachEligible) return 'Outreach blocked or unavailable';
   if (learner.contacted) return 'Contacted';
-  if (learner.risk === 'Critical') return 'Eligible for mentor outreach';
-  return 'No mentor outreach required';
+
+  if (!learner.queueEligible || !learner.outreachEligible) {
+    return learner.current_queue_exclusion_reason ||
+      'Outreach blocked or unavailable';
+  }
+
+  if (learner.risk === 'Critical') {
+    return 'Eligible for mentor outreach';
+  }
+
+  return 'No mentor outreach currently required';
 }
 
-/* ---------- Page renderers ---------- */
+/* ---------- Dashboard ---------- */
 
 function renderDashboard() {
   const assigned = getAssignedLearners();
-  const critical = byTier(assigned, 'Critical');
 
-  setText('totalLearners', assigned.length);
+  const critical = byTier(assigned, 'Critical');
+  const watch = byTier(assigned, 'Watch');
+  const healthy = byTier(assigned, 'Healthy');
+
+  setText('totalLearners',
+    state.user.role === 'Mentor'
+      ? assigned.length
+      : state.apiSummary.total_records ?? assigned.length
+  );
+
   setText('criticalCount', critical.length);
   setText('priorityCount', critical.length);
-  setText('watchCount', byTier(assigned, 'Watch').length);
-  setText('healthyCount', byTier(assigned, 'Healthy').length);
+  setText('watchCount', watch.length);
+  setText('healthyCount', healthy.length);
 
   const health = assigned.map(getDataHealth);
-  const countHealth = (status) => health.filter((item) => item === status).length;
+
+  const countHealth = (status) =>
+    health.filter((item) => item === status).length;
 
   setText('freshCount', countHealth('Fresh'));
   setText('pendingCount', countHealth('Pending refresh'));
   setText('insufficientCount', countHealth('Insufficient data'));
   setText('unknownCount', countHealth('Unknown'));
 
-  renderRows('dashboardLearners', sortByPriority(critical).slice(0, CONFIG.dashboardLimit), (learner) => [
-    learnerCell(learner),
-    escapeHTML(learner.track),
-    tierBadge(learner.risk),
-    escapeHTML(learner.reasons),
-    lastActivity(learner),
-    actionButton('view', learner.id, 'View')
-  ], 'No critical learners in this view.');
+  renderRows(
+    'dashboardLearners',
+    sortByPriority(critical).slice(0, CONFIG.dashboardLimit),
+    (learner) => [
+      learnerCell(learner),
+      escapeHTML(learner.track),
+      tierBadge(learner.risk),
+      learner.warningCount === null
+        ? '—'
+        : learner.warningCount,
+      lastActivity(learner),
+      actionButton('view', learner.id, 'View')
+    ],
+    'No current Critical learners in this view.'
+  );
 
   renderCapacity();
 }
 
+/* ---------- Mentor priority list ---------- */
+
 function renderPriority() {
   const query = searchQuery('prioritySearch');
-  const eligibility = $('priorityEligibility').value;
+  const eligibility = $('priorityEligibility')?.value || 'all';
 
-  // Rank is assigned before filtering so it stays stable while searching.
-  const list = sortByPriority(byTier(getAssignedLearners(), 'Critical'))
+  const list = sortByPriority(
+    byTier(getAssignedLearners(), 'Critical')
+  )
     .map((learner, index) => ({ learner, rank: index + 1 }))
     .filter(({ learner }) =>
       matchesSearch(learner, query) &&
       (eligibility !== 'eligible' || canContact(learner)) &&
-      (eligibility !== 'suppressed' || !learner.outreachEligible)
+      (
+        eligibility !== 'suppressed' ||
+        !canContact(learner)
+      )
     );
 
   renderRows('priorityTable', list, ({ learner, rank }) => [
     rank,
     learnerCell(learner),
     escapeHTML(learner.track),
-    escapeHTML(learner.reasons),
+    learner.warningCount === null ? '—' : learner.warningCount,
     lastActivity(learner),
     learner.contacted
       ? badge('Contacted', 'badge-healthy')
-      : learner.outreachEligible
+      : canContact(learner)
         ? badge('Eligible', 'badge-info')
         : badge('Suppressed', 'badge-critical'),
     actionButton('view', learner.id, 'View details')
-  ], 'No matching critical learners.');
+  ], 'No current Critical learners match these filters.');
 }
+
+/* ---------- Learners ---------- */
 
 function renderLearners() {
   const query = searchQuery('learnerSearch');
-  const tier = $('tierFilter').value;
-  const track = $('trackFilter').value;
+  const tier = $('tierFilter')?.value || 'all';
+  const track = $('trackFilter')?.value || 'all';
+
   const assigned = getAssignedLearners();
 
   const list = assigned.filter((learner) =>
@@ -328,52 +471,89 @@ function renderLearners() {
     learnerCell(learner),
     escapeHTML(learner.track),
     tierBadge(learner.risk),
-    escapeHTML(learner.reasons),
-    `${learner.completion}%`,
+    learner.warningCount === null ? '—' : learner.warningCount,
+    percent(learner.completion),
     lastActivity(learner),
     escapeHTML(getDataHealth(learner)),
     actionButton('view', learner.id, 'View details')
   ], 'No matching learners found.');
 
-  setText('learnerTableFooter', `Showing ${list.length} of ${assigned.length} learners`);
+  setText(
+    'learnerTableFooter',
+    `Showing ${list.length} of ${assigned.length} learners`
+  );
 }
+
+/* ---------- Learner support ---------- */
 
 function renderSupport() {
   const query = searchQuery('supportSearch');
-  const tier = $('supportTier').value;
+  const tier = $('supportTier')?.value || 'all';
 
   const list = getAssignedLearners().filter((learner) =>
-    matchesSearch(learner, query) && (tier === 'all' || learner.risk === tier)
+    matchesSearch(learner, query) &&
+    (tier === 'all' || learner.risk === tier)
   );
 
   renderRows('supportTable', list, (learner) => [
     learnerCell(learner),
     escapeHTML(learner.track),
     tierBadge(learner.risk),
-    `${learner.completion}%`,
+    percent(learner.completion),
     escapeHTML(learner.reasons),
     escapeHTML(recommendedAction(learner)),
     actionButton('view', learner.id, 'View support details')
   ], 'No matching learners.');
 }
 
+/* ---------- Outreach ---------- */
+
 function renderOutreach() {
-  renderRows('outreachTable', sortByPriority(byTier(getAssignedLearners(), 'Critical')), (learner) => [
+  const critical = sortByPriority(
+    byTier(getAssignedLearners(), 'Critical')
+  );
+
+  renderRows('outreachTable', critical, (learner) => [
     learnerCell(learner),
     escapeHTML(learner.track),
     tierBadge(learner.risk),
-    learner.outreachEligible ? badge('Eligible', 'badge-info') : badge('Blocked', 'badge-critical'),
-    learner.contacted ? badge('Contacted', 'badge-healthy') : badge('Not contacted'),
+
     canContact(learner)
-      ? actionButton('contact', learner.id, 'Mark contacted', 'btn-primary')
-      : `<span class="text-muted">${learner.contacted ? 'Already contacted' : 'Not available'}</span>`
-  ], 'No critical learners in this view.');
+      ? badge('Eligible', 'badge-info')
+      : badge('Blocked', 'badge-critical'),
+
+    learner.contacted
+      ? badge('Contacted', 'badge-healthy')
+      : badge('Not contacted'),
+
+    canContact(learner)
+      ? actionButton(
+          'contact',
+          learner.id,
+          'Mark contacted',
+          'btn-primary'
+        )
+      : `<span class="text-muted">${
+          learner.contacted ? 'Already contacted' : 'Not available'
+        }</span>`
+  ], 'No current Critical learners available for outreach.');
 }
+
+/* ---------- Mentor capacity ---------- */
 
 function renderCapacity() {
   const count = state.contacted.size;
-  const remaining = Math.max(0, CONFIG.weeklyMentorCap - count);
-  const percentage = Math.min(100, (count / CONFIG.weeklyMentorCap) * 100);
+
+  const remaining = Math.max(
+    0,
+    CONFIG.weeklyMentorCap - count
+  );
+
+  const percentage = Math.min(
+    100,
+    (count / CONFIG.weeklyMentorCap) * 100
+  );
+
   const message = remaining
     ? `${remaining} contacts remaining this week.`
     : 'Weekly capacity reached.';
@@ -382,62 +562,195 @@ function renderCapacity() {
   setText('capacityPageCount', count);
   setText('capacityMessage', message);
   setText('capacityPageMessage', message);
+
   $('capacityProgress').style.width = `${percentage}%`;
   $('capacityPageProgress').style.width = `${percentage}%`;
 }
 
-function renderResults() {
-  const { learners } = state;
+/* ---------- Programme results ---------- */
 
-  setText('resultTotal', learners.length);
-  setText('resultCritical', byTier(learners, 'Critical').length);
-  setText('resultWatch', byTier(learners, 'Watch').length);
-  setText('resultHealthy', byTier(learners, 'Healthy').length);
+/*
+  Programme results use the backend's historical breakdown.
+  These figures are not current operational risk counts.
+*/
+
+function renderResults() {
+  const summary = state.apiSummary;
+  const historical = summary.historical_breakdown || {};
+
+  setText(
+    'resultTotal',
+    summary.total_records ?? state.learners.length
+  );
+
+  setText('resultCritical', historical.Critical ?? '—');
+  setText('resultWatch', historical.Watch ?? '—');
+  setText('resultHealthy', historical.Healthy ?? '—');
+
+  // These cards are historical figures, so label them that way.
+  const labels = [
+    ['Learners in sample', 'Total records in the backend dataset'],
+    ['Critical (historical)', 'Not a current risk count'],
+    ['Watch (historical)', 'Not a current risk count'],
+    ['Healthy (historical)', 'Not a current risk count']
+  ];
+
+  $('resultsPage').querySelectorAll('.stats-grid .stat-card')
+    .forEach((card, index) => {
+      card.querySelector('.stat-top').textContent = labels[index][0];
+      card.querySelector('p').textContent = labels[index][1];
+    });
 }
+
+/* ---------- Reassign learners ---------- */
 
 function renderReassign() {
   const query = searchQuery('reassignSearch');
 
   const list = state.learners.filter((learner) =>
-    (learner.risk === 'Critical' || learner.risk === 'Watch') &&
-    matchesSearch(learner, query, ['id', 'name', 'track', 'mentorName'])
+    (
+      learner.risk === 'Critical' ||
+      learner.risk === 'Watch'
+    ) &&
+    matchesSearch(
+      learner,
+      query,
+      ['id', 'name', 'track', 'mentorName', 'mentorId']
+    )
   );
 
   renderRows('reassignTable', list, (learner) => [
     learnerCell(learner),
     escapeHTML(learner.track),
     tierBadge(learner.risk),
-    escapeHTML(learner.mentorName || learner.mentorId || 'Unassigned'),
+    escapeHTML(
+      learner.mentorName ||
+      learner.mentorId ||
+      'Unassigned'
+    ),
     '<span class="text-muted">—</span>',
     badge('Manager approval required')
-  ], 'No learners require reassignment review.');
+  ], 'No current Critical or Watch learners require reassignment review.');
 }
+
+/* ---------- System status ---------- */
 
 function renderSystem() {
   const status = {
-    loading: ['Waiting for data...', 'Checking', 'badge-neutral'],
-    loaded: ['Local CSV loaded', 'Connected', 'badge-healthy'],
-    failed: ['CSV not connected', 'Failed', 'badge-critical']
+    loading: [
+      'Connecting to backend API...',
+      'Checking',
+      'badge-neutral'
+    ],
+    loaded: [
+      'Backend API connected',
+      'Connected',
+      'badge-healthy'
+    ],
+    failed: [
+      'Backend API connection failed',
+      'Failed',
+      'badge-critical'
+    ]
   }[state.loadStatus];
 
-  setText('systemRecords', state.learners.length);
+  setText(
+    'systemRecords',
+    state.apiSummary.total_records ?? state.learners.length
+  );
+
   setText('csvStatus', status[0]);
   setText('csvStatusBadge', status[1]);
+
   $('csvStatusBadge').className = `badge ${status[2]}`;
+
+  // Update the existing HTML cards without requiring new IDs.
+  const cards = $('systemPage').querySelectorAll('.stats-grid .stat-card');
+
+  if (cards[0]) {
+    cards[0].querySelector('h2').textContent = state.apiVersion;
+    cards[0].querySelector('p').textContent = 'Connected backend version';
+  }
+
+  if (cards[1]) {
+    cards[1].querySelector('h2').textContent = 'v3_3';
+    cards[1].querySelector('p').textContent = 'Backend API target';
+  }
+
+  if (cards[2]) {
+    cards[2].querySelector('p').textContent = 'Backend dataset records';
+  }
+
+  if (cards[3]) {
+    cards[3].querySelector('h2').textContent =
+      state.apiSummary.refresh_schedule_wat || '07:00';
+
+    cards[3].querySelector('p').textContent = 'West Africa Time';
+  }
+
+  // Update the existing system-check labels and badges.
+  const checks = $('systemPage').querySelectorAll('.system-checks .setting-row');
+
+  if (checks[0]) {
+    checks[0].querySelector('strong').textContent = 'Backend API data';
+  }
+
+  if (checks[1]) {
+    const apiBadge = checks[1].querySelector('.badge');
+
+    if (apiBadge) {
+      apiBadge.textContent =
+        state.loadStatus === 'loaded' ? 'Connected' : 'Not connected';
+
+      apiBadge.className = `badge ${
+        state.loadStatus === 'loaded'
+          ? 'badge-healthy'
+          : 'badge-pending'
+      }`;
+    }
+  }
+
+  if (checks[2]) {
+    checks[2].querySelector('strong').textContent = 'Backend risk rules';
+
+    const ruleDescription = checks[2].querySelector('p');
+    if (ruleDescription) {
+      ruleDescription.textContent = 'Risk classification supplied by API';
+    }
+
+    const ruleBadge = checks[2].querySelector('.badge');
+
+    if (ruleBadge) {
+      ruleBadge.textContent = 'Backend';
+      ruleBadge.className = 'badge badge-healthy';
+    }
+  }
 }
+
+/* ---------- Audit history ---------- */
 
 function renderAudit() {
   const table = $('auditTable');
 
   table.innerHTML = state.audit.length
-    ? state.audit.map((entry) => `<tr>${
-      [entry.time, entry.user, entry.role, entry.action, entry.record]
-        .map((value) => `<td>${escapeHTML(value)}</td>`).join('')
-    }</tr>`).join('')
+    ? state.audit.map((entry) =>
+        `<tr>${
+          [
+            entry.time,
+            entry.user,
+            entry.role,
+            entry.action,
+            entry.record
+          ].map((value) =>
+            `<td>${escapeHTML(value)}</td>`
+          ).join('')
+        }</tr>`
+      ).join('')
     : '<tr><td colspan="5" class="table-empty">No actions recorded in this demo session yet.</td></tr>';
 }
 
-/* The exam page is static and read-only, so it needs no renderer. */
+/* ---------- Renderers ---------- */
+
 const RENDERERS = {
   dashboard: renderDashboard,
   priority: renderPriority,
@@ -451,10 +764,11 @@ const RENDERERS = {
   audit: renderAudit
 };
 
-/* Only the visible page is rendered; others refresh when opened. */
-const renderCurrentPage = () => RENDERERS[state.page]?.();
+const renderCurrentPage = () => {
+  RENDERERS[state.page]?.();
+};
 
-/* ---------- Actions ---------- */
+/* ---------- Local demo actions ---------- */
 
 function addAudit(action, record = '—') {
   state.audit.unshift({
@@ -475,26 +789,42 @@ function openLearner(id) {
   const details = [
     ['Name', learner.name || 'Not provided'],
     ['Track', learner.track],
-    ['Risk tier', learner.risk],
-    ['Completion', `${learner.completion}%`],
-    ['Logins this week', learner.logins],
-    ['Forum or peer posts', learner.forumPosts],
-    ['Last activity', lastActivity(learner)],
-    ['Mentor', learner.mentorName || 'Not assigned'],
-    ['Nudge consent', learner.consent],
+    ['Current risk tier', learner.risk],
+    ['Historical risk tier', learner.historicalRisk],
+    ['Data health', getDataHealth(learner)],
+    ['Assessment status', learner.current_assessment_status || 'Not supplied'],
+    ['Completion (historical signal)', percent(learner.completion)],
+    ['Historical logins (last 7 days)', learner.logins ?? 'Not supplied'],
+    ['Historical forum or peer posts', learner.forumPosts ?? 'Not supplied'],
+    ['Last recorded activity', lastActivity(learner)],
+    ['Mentor', learner.mentorName || learner.mentorId || 'Not assigned'],
+    ['Consent status', learner.consent],
+    ['Current outreach eligibility', learner.outreachEligible ? 'Yes' : 'No'],
+    ['Current queue eligibility', learner.queueEligible ? 'Yes' : 'No'],
     ['Outreach status', outreachStatus(learner)],
-    ['Warning signs', learner.reasons],
+    ['Current warning signs', learner.warningCount ?? 'Not supplied'],
+    ['Support reason', learner.reasons],
     ['Recommended action', recommendedAction(learner)]
   ];
 
-  const canUndo = state.user.role === 'Mentor' && state.contacted.has(learner.id);
+  const canUndo =
+    state.user.role === 'Mentor' &&
+    state.contacted.has(learner.id);
 
   setText('drawerLearnerId', learner.id);
-  $('drawerContent').innerHTML = details.map(([label, value]) =>
-    `<div class="detail-row"><span>${label}</span><strong>${escapeHTML(value)}</strong></div>`
-  ).join('') + (canUndo
-    ? `<div class="drawer-actions">${actionButton('undo', learner.id, 'Undo Contacted')}</div>`
-    : '');
+
+  $('drawerContent').innerHTML =
+    details.map(([label, value]) =>
+      `<div class="detail-row">
+        <span>${escapeHTML(label)}</span>
+        <strong>${escapeHTML(value)}</strong>
+      </div>`
+    ).join('') +
+    (canUndo
+      ? `<div class="drawer-actions">${
+          actionButton('undo', learner.id, 'Undo Contacted')
+        }</div>`
+      : '');
 
   $('drawerOverlay').hidden = false;
   $('learnerDrawer').hidden = false;
@@ -515,13 +845,24 @@ function markContacted(id) {
   }
 
   if (state.contacted.size >= CONFIG.weeklyMentorCap) {
-    alert(`The weekly contact capacity of ${CONFIG.weeklyMentorCap} has been reached in this demo session.`);
+    alert(
+      `The weekly contact capacity of ${CONFIG.weeklyMentorCap} has been reached in this demo session.`
+    );
     return;
   }
 
+  /*
+    LOCAL DEMO ONLY:
+    No POST endpoint has been supplied for saving outreach to the backend.
+  */
   learner.contacted = true;
   state.contacted.add(id);
-  addAudit(`Marked ${learnerLabel(learner)} as Contacted`, learner.id);
+
+  addAudit(
+    `Marked ${learnerLabel(learner)} as Contacted (local demo only)`,
+    learner.id
+  );
+
   renderCurrentPage();
   openLearner(id);
 }
@@ -532,46 +873,69 @@ function undoContacted(id) {
 
   learner.contacted = false;
   state.contacted.delete(id);
-  addAudit(`Undid Contacted status for ${learnerLabel(learner)}`, learner.id);
+
+  addAudit(
+    `Undid Contacted status (local demo only) for ${learnerLabel(learner)}`,
+    learner.id
+  );
+
   renderCurrentPage();
   openLearner(id);
 }
 
-/* Assigned learners only; no learner names. */
+/* ---------- Export ---------- */
+
 function exportAssignedLearners() {
-  // Prefix formula characters so spreadsheets treat the value as text.
   const toCell = (value) =>
-    `"${String(value ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+    `"${String(value ?? '')
+      .replace(/^[=+\-@]/, "'$&")
+      .replace(/"/g, '""')}"`;
 
   const rows = [
-    ['id', 'tier', 'reasons', 'last_activity'].join(','),
+    [
+      'learner_id',
+      'current_risk',
+      'historical_risk',
+      'data_health',
+      'outreach_eligible',
+      'reasons'
+    ].join(','),
+
     ...getAssignedLearners().map((learner) => [
       learner.id,
       learner.risk,
-      learner.reasons,
-      learner.last_active_date
+      learner.historicalRisk,
+      getDataHealth(learner),
+      learner.outreachEligible,
+      learner.reasons
     ].map(toCell).join(','))
   ];
 
-  const blob = new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8' });
-  const link = document.createElement('a');
+  const blob = new Blob(
+    ['\uFEFF' + rows.join('\n')],
+    { type: 'text/csv;charset=utf-8' }
+  );
 
+  const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = 'learnpulse-assigned-learners.csv';
   link.click();
+
   setTimeout(() => URL.revokeObjectURL(link.href), 0);
 
   addAudit('Exported assigned learner risk data');
 }
 
-/* ---------- Navigation and sign in ---------- */
+/* ---------- Navigation ---------- */
 
 function navigateTo(page) {
   if (!PAGE_TITLES[page]) return;
 
-  // Respect the roles declared on the sidebar link.
-  const link = document.querySelector(`.nav-link[data-page="${page}"]`);
-  if (link.hidden) return;
+  const link = document.querySelector(
+    `.nav-link[data-page="${page}"]`
+  );
+
+  if (!link || link.hidden) return;
 
   state.page = page;
 
@@ -584,47 +948,61 @@ function navigateTo(page) {
   });
 
   setText('breadcrumbTitle', PAGE_TITLES[page]);
+
   $('sidebar').classList.remove('open');
+
   closeDrawer();
   renderCurrentPage();
+
   window.scrollTo(0, 0);
 }
 
 function applyRoleNavigation() {
   document.querySelectorAll('[data-roles]').forEach((element) => {
-    element.hidden = !element.dataset.roles.split(',').includes(state.user.role);
+    element.hidden =
+      !element.dataset.roles.split(',').includes(state.user.role);
   });
 
-  // Hide section headings that have no visible links.
   document.querySelectorAll('.navigation').forEach((nav) => {
     const empty = !nav.querySelector('.nav-link:not([hidden])');
+
     nav.hidden = empty;
-    nav.previousElementSibling.hidden = empty;
+
+    if (nav.previousElementSibling) {
+      nav.previousElementSibling.hidden = empty;
+    }
   });
 }
+
+/* ---------- Sign in ---------- */
 
 function handleSignIn(event) {
   event.preventDefault();
 
   const name = $('userName').value.trim();
   const role = $('userRole').value;
+  const email = $('userEmail').value.trim();
 
   if (!name || !role) {
     alert('Please enter your name and select your role.');
     return;
   }
 
-  // Demo mapping for the sample CSV. A real application would get this
-  // from authenticated API data.
-  const match = state.learners.find((learner) =>
-    learner.mentorName.toLowerCase().includes(name.toLowerCase())
+  /*
+    This is still demonstration sign-in.
+    No authentication endpoint has been supplied.
+    Mentor assignment defaults to MNT-01.
+  */
+
+  const matchingMentor = state.learners.find((learner) =>
+    learner.mentorId.toLowerCase() === name.toLowerCase()
   );
 
   state.user = {
     name,
     role,
-    email: $('userEmail').value.trim(),
-    mentorId: match?.mentorId || CONFIG.defaultMentorId
+    email,
+    mentorId: matchingMentor?.mentorId || CONFIG.defaultMentorId
   };
 
   const initial = name.charAt(0).toUpperCase();
@@ -640,54 +1018,83 @@ function handleSignIn(event) {
   $('appLayout').hidden = false;
 
   applyRoleNavigation();
-  addAudit('Signed in');
+
+  addAudit('Signed in (frontend demonstration)');
+
   navigateTo('dashboard');
 }
 
 function handleSignOut() {
   addAudit('Signed out');
+
   closeDrawer();
+
   $('signInPage').hidden = false;
   $('appLayout').hidden = true;
 }
 
-/* ---------- Events ---------- */
+/* ---------- Filters and events ---------- */
 
 function setupEvents() {
-  const on = (id, event, handler) => $(id).addEventListener(event, handler);
+  const on = (id, event, handler) => {
+    const element = $(id);
+    if (element) element.addEventListener(event, handler);
+  };
 
   on('signInForm', 'submit', handleSignIn);
   on('signOutButton', 'click', handleSignOut);
   on('closeDrawer', 'click', closeDrawer);
   on('drawerOverlay', 'click', closeDrawer);
   on('exportButton', 'click', exportAssignedLearners);
-  on('menuToggle', 'click', () => $('sidebar').classList.toggle('open'));
 
-  const filters = {
+  on('menuToggle', 'click', () =>
+    $('sidebar').classList.toggle('open')
+  );
+
+  const inputFilters = {
     prioritySearch: renderPriority,
-    priorityEligibility: renderPriority,
     learnerSearch: renderLearners,
-    tierFilter: renderLearners,
-    trackFilter: renderLearners,
     supportSearch: renderSupport,
-    supportTier: renderSupport,
     reassignSearch: renderReassign
   };
 
-  Object.entries(filters).forEach(([id, render]) => on(id, 'input', render));
+  Object.entries(inputFilters).forEach(([id, render]) => {
+    on(id, 'input', render);
+  });
 
-  const actions = { view: openLearner, contact: markContacted, undo: undoContacted };
+  const selectFilters = {
+    priorityEligibility: renderPriority,
+    tierFilter: renderLearners,
+    trackFilter: renderLearners,
+    supportTier: renderSupport
+  };
 
-  // One delegated listener covers navigation and all generated buttons.
+  Object.entries(selectFilters).forEach(([id, render]) => {
+    on(id, 'change', render);
+  });
+
+  const actions = {
+    view: openLearner,
+    contact: markContacted,
+    undo: undoContacted
+  };
+
   document.addEventListener('click', (event) => {
-    const target = event.target.closest('[data-page], [data-navigate], [data-action]');
+    const target = event.target.closest(
+      '[data-page], [data-navigate], [data-action]'
+    );
+
     if (!target) return;
 
     event.preventDefault();
 
     const { page, navigate, action, id } = target.dataset;
-    if (action) actions[action](id);
-    else navigateTo(page || navigate);
+
+    if (action && actions[action]) {
+      actions[action](id);
+    } else {
+      navigateTo(page || navigate);
+    }
   });
 
   document.addEventListener('keydown', (event) => {
@@ -695,31 +1102,95 @@ function setupEvents() {
   });
 }
 
-/* ---------- Start ---------- */
+/* ---------- Track filter ---------- */
 
 function fillTrackFilter() {
-  const tracks = [...new Set(state.learners.map((learner) => learner.track))].sort();
-  $('trackFilter').append(...tracks.map((track) => new Option(track, track)));
+  const select = $('trackFilter');
+  if (!select) return;
+
+  // Remove old track options but preserve "All tracks".
+  select.querySelectorAll('option:not([value="all"])')
+    .forEach((option) => option.remove());
+
+  const tracks = [
+    ...new Set(state.learners.map((learner) => learner.track))
+  ].sort();
+
+  select.append(
+    ...tracks.map((track) => new Option(track, track))
+  );
 }
 
-async function loadLearnerData() {
-  try {
-    const response = await fetch(CONFIG.dataFile);
-    if (!response.ok) throw new Error(`Could not load data.csv (HTTP ${response.status})`);
+/* ---------- Exam settings ---------- */
 
-    state.learners = parseCSV(await response.text()).map(toLearner);
-    if (!state.learners.length) throw new Error('The CSV file has no learner records.');
+function updateExamSettings() {
+  const toggle = $('examBumpToggle');
+  if (!toggle) return;
+
+  toggle.checked =
+    state.apiSummary.exam_window_bump_provisional === true;
+
+  // The exam adjustment remains read-only in this frontend.
+  toggle.disabled = true;
+}
+
+/* ---------- Load data from backend ---------- */
+
+async function loadLearnerData() {
+  state.loadStatus = 'loading';
+  renderCurrentPage();
+
+  try {
+    const response = await fetch(CONFIG.apiUrl, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json'
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `Backend request failed. HTTP status: ${response.status}`
+      );
+    }
+
+    const result = await response.json();
+
+    if (!result.success || !result.data) {
+      throw new Error(
+        result.message || 'The backend returned an unsuccessful response.'
+      );
+    }
+
+    const data = result.data;
+
+    if (!Array.isArray(data.learners)) {
+      throw new Error('The backend response does not contain a learners array.');
+    }
+
+    state.apiSummary = data.summary || {};
+    state.apiVersion = data.version || 'Unknown';
+
+    state.learners = data.learners.map(toLearner);
 
     state.loadStatus = 'loaded';
+
     fillTrackFilter();
+    updateExamSettings();
+
   } catch (error) {
-    console.error(error);
+    console.error('LearnPulse API error:', error);
+
+    state.learners = [];
+    state.apiSummary = {};
+    state.apiVersion = 'Unavailable';
     state.loadStatus = 'failed';
   }
 
   renderCurrentPage();
 }
 
-// The script is at the end of <body>, so the DOM is already available.
+/* ---------- Start application ---------- */
+
 setupEvents();
 loadLearnerData();
